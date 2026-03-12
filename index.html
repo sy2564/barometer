@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>스마트폰 기압 측정기</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-align: center;
+            padding: 20px;
+            background-color: #f7f9fc;
+            color: #333;
+        }
+        h2 {
+            margin-bottom: 10px;
+        }
+        #startBtn {
+            background-color: #007BFF;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 18px;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: background-color 0.3s;
+        }
+        #startBtn:active {
+            background-color: #0056b3;
+        }
+        #startBtn:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        #status {
+            margin: 20px 0;
+            font-size: 16px;
+            font-weight: bold;
+            color: #d9534f;
+            height: 24px;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            padding: 10px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+        }
+    </style>
+</head>
+<body>
+
+    <h2>기압 변화 측정기 ☁️</h2>
+    <p>버튼을 누르고 스마트폰을 위아래로 움직여보세요.</p>
+    
+    <button id="startBtn">10초 측정 시작</button>
+    <div id="status">대기 중...</div>
+
+    <div class="chart-container">
+        <canvas id="pressureChart"></canvas>
+    </div>
+
+    <script>
+        let pressureData = [];
+        let timeLabels = [];
+        let chartInstance = null;
+        let startTime = 0;
+
+        document.getElementById('startBtn').addEventListener('click', async () => {
+            const statusEl = document.getElementById('status');
+            const startBtn = document.getElementById('startBtn');
+            
+            // 1. 브라우저 지원 여부 확인
+            if (!('Barometer' in window)) {
+                statusEl.innerText = "이 브라우저나 기기는 기압 센서를 지원하지 않습니다.";
+                statusEl.style.color = "red";
+                return;
+            }
+
+            // 2. 초기화
+            pressureData = [];
+            timeLabels = [];
+            if (chartInstance) {
+                chartInstance.destroy(); // 기존 그래프 초기화
+            }
+
+            statusEl.innerText = "10초 동안 기압을 측정 중입니다...";
+            statusEl.style.color = "#0275d8";
+            startBtn.disabled = true;
+
+            try {
+                // 초당 약 5번(5Hz)의 빈도로 센서 값을 읽어옵니다.
+                const barometer = new Barometer({ frequency: 5 });
+                startTime = Date.now();
+
+                // 3. 센서 데이터 수집
+                barometer.addEventListener('reading', () => {
+                    const elapsedTime = (Date.now() - startTime) / 1000;
+                    
+                    if (elapsedTime <= 10) {
+                        timeLabels.push(elapsedTime.toFixed(1) + 's');
+                        pressureData.push(barometer.pressure); // 단위: hPa (헥토파스칼)
+                    }
+                });
+
+                barometer.start();
+
+                // 4. 10초(10000ms) 후 측정 종료 및 그래프 그리기
+                setTimeout(() => {
+                    barometer.stop();
+                    statusEl.innerText = "측정 완료! 그래프를 확인하세요.";
+                    statusEl.style.color = "#5cb85c";
+                    startBtn.disabled = false;
+                    
+                    if (pressureData.length > 0) {
+                        drawChart();
+                    } else {
+                        statusEl.innerText = "측정된 데이터가 없습니다.";
+                        statusEl.style.color = "red";
+                    }
+                }, 10000);
+
+            } catch (error) {
+                statusEl.innerText = "센서 접근 오류: " + error.message;
+                statusEl.style.color = "red";
+                startBtn.disabled = false;
+            }
+        });
+
+        // Chart.js를 사용한 그래프 렌더링 함수
+        function drawChart() {
+            const ctx = document.getElementById('pressureChart').getContext('2d');
+            
+            // 데이터의 최소/최대값을 구해 y축 범위를 자동으로 예쁘게 맞춥니다.
+            const minPressure = Math.min(...pressureData) - 0.5;
+            const maxPressure = Math.max(...pressureData) + 0.5;
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: timeLabels,
+                    datasets: [{
+                        label: '기압 (hPa)',
+                        data: pressureData,
+                        borderColor: '#007BFF',
+                        backgroundColor: 'rgba(0, 123, 255, 0.2)',
+                        borderWidth: 2,
+                        fill: true,
+                        pointRadius: 2,
+                        tension: 0.3 // 선을 부드럽게 꺾이도록 설정
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    animation: {
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    },
+                    scales: {
+                        y: {
+                            min: minPressure,
+                            max: maxPressure,
+                            title: { display: true, text: '기압 (hPa)' }
+                        },
+                        x: {
+                            title: { display: true, text: '시간 (초)' },
+                            ticks: { maxTicksLimit: 10 } // X축 라벨이 겹치지 않게 조절
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
